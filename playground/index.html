@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside a tiny language model</title>
+<meta name="claude:search" content="A small transformer language model that trains in your browser. Type a question and follow every step, from words to numbers to the answer, as heatmaps and worked sums. An interactive explainer of how LLMs work, built for phones.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:wght@600;800&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Harbour at night: ink, lantern amber for "positive", sea teal for "negative". One column, phone first. */
+:root{--bg:#eef2f4;--card:#ffffff;--ink:#14232e;--soft:#506471;--line:#cbd6dc;--accent:#1d5c8f;--on-accent:#ffffff;--pos:#d9820f;--neg:#0f8a86;--mark:#fdeecb;
+--display:"Bricolage Grotesque",system-ui,sans-serif;--body:"Atkinson Hyperlegible",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d151b;--card:#152129;--ink:#e7eef2;--soft:#9db0bc;--line:#2b3c47;--accent:#79bdf0;--on-accent:#0b1b27;--pos:#f2a83b;--neg:#3cc4bd;--mark:#3a3016;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d151b;--card:#152129;--ink:#e7eef2;--soft:#9db0bc;--line:#2b3c47;--accent:#79bdf0;--on-accent:#0b1b27;--pos:#f2a83b;--neg:#3cc4bd;--mark:#3a3016;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+main{max-width:760px;margin:0 auto;padding:20px 16px 110px;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(30px,8vw,46px);font-weight:800}
+h2{font-size:22px}h3{font-size:16px;margin-top:6px}
+p{margin:0;max-width:66ch}
+.lede,.why,.note{color:var(--soft)}.note{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
+button[aria-pressed="true"]{background:var(--mark);border-color:var(--pos);font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--pos);outline-offset:2px}
+input[type=text],textarea{width:100%;min-height:48px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px}
+textarea{min-height:200px;font:14px/1.5 var(--mono)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+label{font-weight:700;font-size:15px}
+canvas{display:block;width:100%;touch-action:manipulation;cursor:crosshair}
+code,.mono,.tok,td,th{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.tok{display:inline-flex;flex-direction:column;align-items:center;min-height:0;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px}
+.tok small{color:var(--soft);font-size:11px}
+button.tok{min-height:44px;justify-content:center;font-size:16px}
+.answer{font:800 clamp(20px,6vw,28px)/1.3 var(--display);min-height:1.3em;overflow-wrap:anywhere}
+.warn{background:var(--mark);border-radius:8px;padding:8px 12px}
+.shape{font:12px var(--mono);color:var(--soft)}
+.read{font:13px/1.6 var(--mono);background:var(--bg);border-radius:8px;padding:8px 10px;min-height:3.4em;overflow-wrap:anywhere}
+.stage h2 span{display:inline-block;min-width:1.8em;color:var(--accent)}
+.bar{display:grid;grid-template-columns:minmax(70px,30%) 1fr 52px;gap:8px;align-items:center;width:100%;min-height:44px;border:0;background:none;padding:0 4px;text-align:left;font:14px var(--mono);border-radius:8px}
+.bar i{display:block;height:12px;background:var(--line);border-radius:6px;overflow:hidden}.bar i b{display:block;height:100%;background:var(--accent)}
+.bar.chosen{background:var(--mark)}
+.down{text-align:center;color:var(--accent);font-size:20px;line-height:1;margin:-8px 0}
+.stepper{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
+.stepper div{max-width:728px;margin:0 auto;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.stepper span{font-size:14px;text-align:center;min-width:0;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:13px;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
+summary{cursor:pointer;min-height:44px;padding-top:10px;font-weight:700}
+details>*+*{margin-top:10px}
+.section-title{margin-top:20px;font-size:28px}
+button.bubble{font-size:14px;min-height:40px;border-radius:22px;color:var(--accent);font-weight:700;text-align:left}
+dialog{width:min(640px,100%);max-width:100%;max-height:92dvh;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);padding:16px;overscroll-behavior:contain}
+dialog::backdrop{background:#06121bbb}
+@media(max-width:600px){dialog{margin:auto 0 0;border-radius:18px 18px 0 0}}
+#info-close{display:block;margin-left:auto;position:sticky;top:0;z-index:2}
+#info-body,.lab{display:flex;flex-direction:column;gap:12px;min-width:0}
+.school,.quiz{border-left:5px solid var(--pos);padding:4px 0 4px 12px;display:flex;flex-direction:column;gap:8px}
+.formula,.sentence{font:14px/1.6 var(--mono);background:var(--bg);border-radius:8px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}
+.slide{display:block;font-weight:400}.slide span{display:block;font-size:14px}.slide input{min-height:32px}
+.chart{display:block;width:100%;max-width:460px;height:auto;margin:0 auto;font:11px var(--mono);overflow:visible}
+.chart text{fill:var(--soft)}.chart .end{text-anchor:end}.chart .mid{text-anchor:middle}.chart .tip{fill:var(--ink);font-weight:700}
+.chart .grid{stroke:var(--line);stroke-width:1;fill:none}.chart .line{fill:none;stroke-width:2;stroke-linecap:round}.chart .s0{stroke:var(--accent)}.chart .s1{stroke:var(--pos)}
+.chart .spot{fill:var(--pos);stroke:var(--card);stroke-width:2}
+.chart.square{max-width:280px;border:1px solid var(--line);border-radius:8px}.chart.square .grid{stroke-width:.03}.before{fill:none;stroke:var(--soft);stroke-width:.05;stroke-dasharray:.15 .1}.after{fill:var(--accent);fill-opacity:.35;stroke:var(--accent);stroke-width:.06}
+.word{cursor:pointer}.word circle{fill:var(--soft);opacity:.55}.word.near circle{fill:var(--accent);opacity:1}.word.me circle{fill:var(--pos);opacity:1}.word .hit{fill:transparent;opacity:0}.word.near .hit,.word.me .hit{opacity:0}
+.chart .word text{fill:var(--ink);font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:3px}
+select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 10px;max-width:100%}
+.experts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.experts div{white-space:pre-line;text-align:center;border:2px solid var(--line);border-radius:12px;padding:10px 4px;font-size:14px}.experts .awake{border-color:var(--pos);background:var(--mark);font-weight:700}.experts .asleep{opacity:.5;border-style:dashed}
+.answer{margin:0}
+[hidden]{display:none!important}.view{display:flex;flex-direction:column;gap:16px;min-width:0}
+a{color:var(--accent)}.lesson-link{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-decoration:none;color:inherit}.lesson-link strong{color:var(--accent);font-family:var(--display);font-size:19px}
+.track-row{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.track-row button{padding:6px 0;min-width:0}
+.slot{white-space:pre-line;text-align:center;border-radius:8px;padding:6px 8px;font:13px var(--mono);border:2px solid var(--line)}.slot.fresh{border-color:var(--pos);background:var(--mark);font-weight:700}.slot.kept{border-style:dashed;color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+  <div id="lesson" class="view" hidden></div>
+  <div id="home" class="view">
+  <header class="card">
+    <h1>Inside a tiny language model</h1>
+    <p class="lede">A real transformer, small enough to train on your phone. Ask it something, then follow your words through every calculation until an answer comes out.</p>
+    <p class="note">It only knows a few facts about a ferry, a lantern, a robot and how models work. It is not a chatbot: it can only guess the next word.</p>
+    <p id="course-link" hidden><a href="../index.html">Read the eight-chapter course</a></p>
+  </header>
+
+  <section class="card" aria-labelledby="train-title">
+    <h2 id="train-title">1. First, it has to learn</h2>
+    <p id="train-say" role="status">Getting ready…</p>
+    <div id="loss"></div>
+    <p class="note">The line is the loss: how wrong its guesses are. Lower is better. It never reaches zero, because nobody can predict which question comes next.</p>
+    <div class="row" data-help="loss descent backprop"></div>
+    <div class="row"><button id="untrain">Forget everything</button><button id="retrain" class="primary">Train it</button></div>
+  </section>
+
+  <section class="card" aria-labelledby="ask-title">
+    <h2 id="ask-title">2. Ask it something</h2>
+    <form id="ask">
+      <label for="query">Your question</label>
+      <div class="row" style="flex-wrap:nowrap"><input type="text" id="query" value="what color is the boat ?" maxlength="120" autocomplete="off"><button class="primary">Ask</button></div>
+    </form>
+    <div class="row" id="suggestions"></div>
+    <label for="temperature">Temperature: <span id="temperature-value">0</span></label>
+    <input type="range" id="temperature" min="0" max="1.5" step="0.1" value="0">
+    <p class="note">0 always takes the likeliest word. Higher values take more chances.</p>
+    <p id="unknown" class="warn" hidden></p>
+    <div class="answer" id="answer" aria-live="polite"></div>
+    <p class="note">Tap a word of the answer to see how it was chosen.</p>
+    <div class="row" id="answer-steps"></div>
+  </section>
+
+  <div id="pipeline" style="display:contents"></div>
+
+  <h2 class="section-title">Now play with it</h2>
+  <div id="play" style="display:contents"></div>
+
+  <section class="card">
+    <h2>Compare: just counting</h2>
+    <p class="why">The simplest model only looks at the previous word and recalls what followed it. It cannot tell which question you asked.</p>
+    <div id="counting"></div>
+  </section>
+
+  <section class="card">
+    <h2>Did it learn, or memorise?</h2>
+    <p class="why">These wordings are not in its lessons. Misses are expected: with a few dozen examples it mostly remembers.</p>
+    <div class="row" data-help="memorise"></div>
+    <p id="score"></p>
+    <div class="scroll"><table id="exam"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Change what it knows</h2>
+    <p class="why">One line per fact: a question, a question mark, then the answer. Add your own, then retrain.</p>
+    <label for="corpus">Its lessons</label>
+    <textarea id="corpus" spellcheck="false"></textarea>
+    <p id="corpus-error" class="warn" hidden></p>
+    <div class="row"><button id="apply" class="primary">Retrain on these lessons</button></div>
+  </section>
+
+  <section class="card">
+    <h2>Separate lessons</h2>
+    <p class="why">Each stands on its own. They use the model you just trained.</p>
+    <div id="lessons" class="view"></div>
+  </section>
+
+  <section class="card">
+    <h2>All explanations</h2>
+    <p class="why">Each one has the school maths behind it, something to play with and a question.</p>
+    <div class="row" id="topics"></div>
+  </section>
+
+  <section class="card">
+    <h2>How a big model differs</h2>
+    <p>The steps are the same. The scale is not. This one has one attention head, one block, 32 numbers per word and <span id="weights">about 15,000</span> weights, and it treats whole words as tokens. Large models use word pieces, many heads, dozens of blocks, thousands of numbers per token and billions of weights. They also train on vastly more text, and are then tuned further to follow instructions.</p>
+  </section>
+  </div>
+</main>
+
+<dialog id="info" aria-label="Explanation"><button type="button" id="info-close">Close</button><div id="info-body"></div></dialog>
+
+<nav class="stepper" id="stepper" aria-label="Step through the answer"><div>
+  <button id="prev">Back</button><span id="where"></span><button id="next" class="primary">Next word</button>
+</div></nav>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

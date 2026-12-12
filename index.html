@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signal Academy · Model Lab</title><link rel="stylesheet" href="style.css"></head><body>
+<header><div class="brand"><span class="logo">✳</span> Signal Academy</div><details class="picker" id="picker"><summary>Chapters</summary><nav id="nav" aria-label="Course chapters"></nav></details></header>
+<div class="layout"><main>
+<div class="path-tools"><p>New here? Answer eight questions to find your starting chapter.</p><button id="placement" class="chip">Find my starting point</button><button id="concept-map" class="chip">Concept map</button></div><dialog id="path-dialog" aria-label="Course learning path"><button id="close-path" class="chip">Close</button><div id="path-body"></div></dialog><section class="hero"><div class="heroText"><div class="label" id="chapter"></div><h1 id="title"></h1><p id="intro"></p></div></section>
+<div id="strip"></div><div class="tabs" role="group" aria-label="Chapter view"><button data-tab="lesson">Lesson</button><button data-tab="lab">Workbench</button><button data-tab="files">Source files</button></div>
+<section id="lesson"></section>
+<section id="lab"><div class="panel"><div class="labhead"><div><div class="label">INTERACTIVE LAB</div><h2 id="labtitle"></h2></div><button class="run" id="run">▶ Run</button></div><div id="inputs"></div><div id="output" aria-live="polite"></div></div></section>
+<section id="files" hidden><div class="panel"><h2>Chapter files</h2><p>Open a file to inspect the exact code or story used by this lab.</p><div id="filelist"></div><pre id="source"></pre></div></section>
+<footer><span id="step"></span><button id="next"></button></footer></main></div><script type="module" src="app.mjs"></script></body></html>
